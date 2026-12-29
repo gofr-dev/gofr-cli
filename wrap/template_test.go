@@ -73,6 +73,55 @@ func TestGenerateGoFrServerWrapper_Naming(t *testing.T) {
 	}
 }
 
+// The Go package can differ from the proto package. The generated descriptors
+// and method constants carry the wire names in both cases.
+func TestGRPCServiceIdentity(t *testing.T) {
+	ctx := createTestContext()
+	data := &WrapperData{
+		Package: "chatpb",
+		Service: "Chat",
+		Source:  "chat.proto",
+		Methods: []ServiceMethod{
+			{Name: "Get", Request: "Query", Response: "Message"},
+			{Name: "Watch", Request: "Query", Response: "Message", StreamsResponse: true},
+			{Name: "Upload", Request: "Message", Response: "Ack", StreamsRequest: true},
+			{Name: "Talk", Request: "Message", Response: "Message", StreamsRequest: true, StreamsResponse: true},
+		},
+	}
+
+	server := generateGoFrServerWrapper(ctx, data)
+	client := generateGoFrClient(ctx, data)
+
+	assert.Contains(t, server, "SetServingStatus(Chat_ServiceDesc.ServiceName, healthpb.HealthCheckResponse_SERVING)")
+	assert.NotContains(t, server, `SetServingStatus("Hello",`)
+	assert.Contains(t, generateGoFrServerHealthWrapper(ctx, data), `SetServingStatus("", healthpb.HealthCheckResponse_SERVING)`)
+
+	for _, method := range data.Methods {
+		fullName := "Chat_" + method.Name + "_FullMethodName"
+		assert.Contains(t, client, "invokeRPC(ctx, "+fullName+",")
+
+		if method.StreamsRequest || method.StreamsResponse {
+			assert.Contains(t, server, fullName)
+		}
+	}
+}
+
+func TestGRPCClientStreamMetrics(t *testing.T) {
+	ctx := createTestContext()
+	data := testWrapperData()
+	client := generateGoFrClient(ctx, data)
+	health := generateGoFrClientHealth(ctx, data)
+
+	// A client-only application never runs the server registration code.
+	const histogram = `"app_gRPC-Client-Stream_stats"`
+
+	assert.Contains(t, client, "metrics.NewHistogram("+histogram+",")
+	assert.Contains(t, client, "}, "+histogram+")")
+	assert.Contains(t, health, "}, "+histogram+")")
+	assert.NotContains(t, client+health, `"app_gRPC-Stream_stats"`)
+	assert.Contains(t, client, `}, "app_gRPC-Client_stats")`)
+}
+
 // The server scaffold users edit must expose the renamed struct + usage hint.
 func TestGenerateGoFrServer_Naming(t *testing.T) {
 	out := generateGoFrServer(createTestContext(), testWrapperData())

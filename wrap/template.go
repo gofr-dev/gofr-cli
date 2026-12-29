@@ -227,7 +227,7 @@ func (h *{{ $.Service }}ServiceWrapper) {{ .Name }}(req *{{ .Request }}, stream 
 	is := &instrumentedStream{
 		ServerStream: stream,
 		ctx:        gctx,
-		method:     "/{{ $.Service }}/{{ .Name }}",
+		method:     {{ $.Service }}_{{ .Name }}_FullMethodName,
 	}
 	
 	wrappedStream := &serverStreamWrapper{{ .Name }}{instrumentedStream: is}
@@ -242,7 +242,7 @@ func (h *{{ $.Service }}ServiceWrapper) {{ .Name }}(stream {{ $.Service }}_{{ .N
 	is := &instrumentedStream{
 		ServerStream: stream,
 		ctx:        gctx,
-		method:     "/{{ $.Service }}/{{ .Name }}",
+		method:     {{ $.Service }}_{{ .Name }}_FullMethodName,
 	}
 	
 	wrappedStream := &bidiStreamWrapper{{ .Name }}{instrumentedStream: is}
@@ -258,7 +258,7 @@ func (h *{{ $.Service }}ServiceWrapper) {{ .Name }}(stream {{ $.Service }}_{{ .N
 	is := &instrumentedStream{
 		ServerStream: stream,
 		ctx:        gctx,
-		method:     "/{{ $.Service }}/{{ .Name }}",
+		method:     {{ $.Service }}_{{ .Name }}_FullMethodName,
 	}
 	
 	wrappedStream := &clientStreamWrapper{{ .Name }}{instrumentedStream: is}
@@ -297,7 +297,7 @@ func Register{{ .Service }}ServiceWithGofr(app *gofr.App, srv {{ .Service }}Serv
 
 		Register{{ .Service }}Server(s, wrapper)
 
-		wrapper.Server.SetServingStatus("Hello", healthpb.HealthCheckResponse_SERVING)
+		wrapper.Server.SetServingStatus({{ .Service }}_ServiceDesc.ServiceName, healthpb.HealthCheckResponse_SERVING)
 	})
 }
 
@@ -460,6 +460,7 @@ func New{{ .Service }}GoFrClient(host string, metrics metrics.Manager, dialOptio
 
 	metricsOnce.Do(func() {
 		metrics.NewHistogram("app_gRPC-Client_stats", "Response time of gRPC client in milliseconds.", gRPCBuckets...)
+		metrics.NewHistogram("app_gRPC-Client-Stream_stats", "Response time of gRPC client streams in milliseconds.", gRPCBuckets...)
 	})
 
 	res := New{{ .Service }}Client(conn)
@@ -475,9 +476,9 @@ func New{{ .Service }}GoFrClient(host string, metrics metrics.Manager, dialOptio
 {{- if and .StreamsResponse (not .StreamsRequest) }}
 func (h *{{ $.Service }}ClientWrapper) {{ .Name }}(ctx *gofr.Context, req *{{ .Request }}, 
 	opts ...grpc.CallOption) (grpc.ServerStreamingClient[{{ .Response }}], error) {
-	result, err := invokeRPC(ctx, "/{{ $.Service }}/{{ .Name }}", func() (interface{}, error) {
+	result, err := invokeRPC(ctx, {{ $.Service }}_{{ .Name }}_FullMethodName, func() (interface{}, error) {
 		return h.client.{{ .Name }}(ctx.Context, req, opts...)
-	}, "app_gRPC-Stream_stats")
+	}, "app_gRPC-Client-Stream_stats")
 
 	if err != nil {
 		return nil, err
@@ -487,9 +488,9 @@ func (h *{{ $.Service }}ClientWrapper) {{ .Name }}(ctx *gofr.Context, req *{{ .R
 {{- else if and .StreamsRequest (not .StreamsResponse) }}
 func (h *{{ $.Service }}ClientWrapper) {{ .Name }}(ctx *gofr.Context, 
 	opts ...grpc.CallOption) (grpc.ClientStreamingClient[{{ .Request }}, {{ .Response }}], error) {
-	result, err := invokeRPC(ctx, "/{{ $.Service }}/{{ .Name }}", func() (interface{}, error) {
+	result, err := invokeRPC(ctx, {{ $.Service }}_{{ .Name }}_FullMethodName, func() (interface{}, error) {
 		return h.client.{{ .Name }}(ctx.Context, opts...)
-	}, "app_gRPC-Stream_stats")
+	}, "app_gRPC-Client-Stream_stats")
 
 	if err != nil {
 		return nil, err
@@ -499,9 +500,9 @@ func (h *{{ $.Service }}ClientWrapper) {{ .Name }}(ctx *gofr.Context,
 {{- else if and .StreamsRequest .StreamsResponse }}
 func (h *{{ $.Service }}ClientWrapper) {{ .Name }}(ctx *gofr.Context, 
 	opts ...grpc.CallOption) (grpc.BidiStreamingClient[{{ .Request }}, {{ .Response }}], error) {
-	result, err := invokeRPC(ctx, "/{{ $.Service }}/{{ .Name }}", func() (interface{}, error) {
+	result, err := invokeRPC(ctx, {{ $.Service }}_{{ .Name }}_FullMethodName, func() (interface{}, error) {
 		return h.client.{{ .Name }}(ctx.Context, opts...)
-	}, "app_gRPC-Stream_stats")
+	}, "app_gRPC-Client-Stream_stats")
 
 	if err != nil {
 		return nil, err
@@ -511,7 +512,7 @@ func (h *{{ $.Service }}ClientWrapper) {{ .Name }}(ctx *gofr.Context,
 {{- else }}
 func (h *{{ $.Service }}ClientWrapper) {{ .Name }}(ctx *gofr.Context, req *{{ .Request }}, 
 	opts ...grpc.CallOption) (*{{ .Response }}, error) {
-	result, err := invokeRPC(ctx, "/{{ $.Service }}/{{ .Name }}", func() (interface{}, error) {
+	result, err := invokeRPC(ctx, {{ $.Service }}_{{ .Name }}_FullMethodName, func() (interface{}, error) {
 		return h.client.{{ .Name }}(ctx.Context, req, opts...)
 	}, "app_gRPC-Client_stats")
 
@@ -735,7 +736,7 @@ func (h *HealthClientWrapper) Watch(ctx *gofr.Context, in *grpc_health_v1.Health
 	opts ...grpc.CallOption) (grpc.ServerStreamingClient[grpc_health_v1.HealthCheckResponse], error) {
 	result, err := invokeRPC(ctx, fmt.Sprintf("/grpc.health.v1.Health/Watch	Service: %q", in.Service), func() (interface{}, error) {
 		return h.client.Watch(ctx, in, opts...)
-	}, "app_gRPC-Stream_stats")
+	}, "app_gRPC-Client-Stream_stats")
 
 	if err != nil {
 		return nil, err
